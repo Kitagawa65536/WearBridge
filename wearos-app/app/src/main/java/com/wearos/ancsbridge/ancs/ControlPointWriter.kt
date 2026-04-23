@@ -26,6 +26,30 @@ object ControlPointWriter {
         hasNegativeAction: Boolean = false,
         maxLength: Int = AncsConstants.DEFAULT_MAX_ATTRIBUTE_LENGTH
     ): ByteArray {
+        val requestedAttributes = buildList {
+            add(AncsConstants.ATTR_APP_IDENTIFIER)
+            add(AncsConstants.ATTR_TITLE)
+            add(AncsConstants.ATTR_SUBTITLE)
+            add(AncsConstants.ATTR_MESSAGE)
+            add(AncsConstants.ATTR_DATE)
+            if (hasPositiveAction) add(AncsConstants.ATTR_POSITIVE_ACTION_LABEL)
+            if (hasNegativeAction) add(AncsConstants.ATTR_NEGATIVE_ACTION_LABEL)
+        }
+        return buildGetNotificationAttributes(
+            uid = uid,
+            requestedAttributes = requestedAttributes,
+            maxLength = maxLength
+        )
+    }
+
+    /**
+     * Build a GetNotificationAttributes command for an explicit attribute set.
+     */
+    fun buildGetNotificationAttributes(
+        uid: Long,
+        requestedAttributes: List<Int>,
+        maxLength: Int = AncsConstants.DEFAULT_MAX_ATTRIBUTE_LENGTH
+    ): ByteArray {
         val buffer = ByteArrayOutputStream()
 
         // Command ID
@@ -34,34 +58,11 @@ object ControlPointWriter {
         // NotificationUID (4 bytes, little-endian)
         writeUInt32LE(buffer, uid)
 
-        // AppIdentifier (attribute 0) — fixed length, no max-length param
-        buffer.write(AncsConstants.ATTR_APP_IDENTIFIER)
-
-        // Title (attribute 1) — variable length
-        buffer.write(AncsConstants.ATTR_TITLE)
-        writeUInt16LE(buffer, maxLength)
-
-        // Subtitle (attribute 2) — variable length
-        buffer.write(AncsConstants.ATTR_SUBTITLE)
-        writeUInt16LE(buffer, maxLength)
-
-        // Message (attribute 3) — variable length
-        buffer.write(AncsConstants.ATTR_MESSAGE)
-        writeUInt16LE(buffer, maxLength)
-
-        // Date (attribute 5) — fixed length, no max-length param
-        buffer.write(AncsConstants.ATTR_DATE)
-
-        // PositiveActionLabel (attribute 6) — variable length
-        if (hasPositiveAction) {
-            buffer.write(AncsConstants.ATTR_POSITIVE_ACTION_LABEL)
-            writeUInt16LE(buffer, maxLength)
-        }
-
-        // NegativeActionLabel (attribute 7) — variable length
-        if (hasNegativeAction) {
-            buffer.write(AncsConstants.ATTR_NEGATIVE_ACTION_LABEL)
-            writeUInt16LE(buffer, maxLength)
+        requestedAttributes.forEach { attribute ->
+            buffer.write(attribute)
+            if (attribute in AncsConstants.VARIABLE_LENGTH_ATTRIBUTES) {
+                writeUInt16LE(buffer, maxLength)
+            }
         }
 
         return buffer.toByteArray()

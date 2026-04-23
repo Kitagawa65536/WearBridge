@@ -28,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +62,7 @@ class AncsService : Service() {
         const val EXTRA_QUICK_REPLY_TEXT = "quick_reply_text"
         const val NOTIFICATION_ID_CALL = 999
         private const val MAX_ACTIVE_NOTIFICATIONS = 20 // Android limit is 25; keep headroom
+        private const val NORMAL_NOTIFICATION_DEBOUNCE_MS = 3_000L
 
         /** Shared connection state observable by the ViewModel */
         private val _sharedConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
@@ -90,6 +92,8 @@ class AncsService : Service() {
     // Serial queue for Control Point requests
     private val attributeRequestQueue = Channel<AttributeRequest>(Channel.BUFFERED)
     private var requestProcessorJob: Job? = null
+    private val pendingNormalEvents = linkedMapOf<Long, AncsEvent>()
+    private var normalNotificationDebounceJob: Job? = null
 
     private data class AttributeRequest(
         val event: AncsEvent,
@@ -220,6 +224,7 @@ class AncsService : Service() {
             unregisterReceiver(connectionManager.bondStateReceiver)
         } catch (_: IllegalArgumentException) { }
         connectionManager.destroy()
+        normalNotificationDebounceJob?.cancel()
         attributeRequestQueue.close()
         scope.cancel()
     }
@@ -292,23 +297,14 @@ class AncsService : Service() {
                     ))
                 }
 
-                // Build list of attributes to request
-                val attrs = mutableListOf(
-                    AncsConstants.ATTR_APP_IDENTIFIER,
-                    AncsConstants.ATTR_TITLE,
-                    AncsConstants.ATTR_SUBTITLE,
-                    AncsConstants.ATTR_MESSAGE,
-                    AncsConstants.ATTR_DATE
-                )
-                if (event.hasPositiveAction) attrs.add(AncsConstants.ATTR_POSITIVE_ACTION_LABEL)
-                if (event.hasNegativeAction) attrs.add(AncsConstants.ATTR_NEGATIVE_ACTION_LABEL)
-
-                // Enqueue attribute fetch (for all notifications including calls)
-                scope.launch {
-                    attributeRequestQueue.send(AttributeRequest(event, attrs))
+                if (event.isIncomingCall) {
+                    enqueueAttributeFetch(event, callNotificationAttributes(event))
+                } else {
+                    enqueueNormalNotificationForDebounce(event)
                 }
             }
             event.isRemoved -> {
+                pendingNormalEvents.remove(event.notificationUid)
                 // Cancel the Android notification and remove from tracking
                 val removedId = notificationIdForUid(event.notificationUid)
                 notificationManager.cancel(removedId)
@@ -327,6 +323,46 @@ class AncsService : Service() {
                 }
             }
         }
+    }
+
+    private fun enqueueNormalNotificationForDebounce(event: AncsEvent) {
+        pendingNormalEvents[event.notificationUid] = event
+        if (normalNotificationDebounceJob?.isActive == true) return
+
+        normalNotificationDebounceJob = scope.launch {
+            delay(NORMAL_NOTIFICATION_DEBOUNCE_MS)
+            val eventsToFetch = pendingNormalEvents.values.toList()
+            pendingNormalEvents.clear()
+            normalNotificationDebounceJob = null
+
+            Log.d(TAG, "Fetching ${eventsToFetch.size} debounced normal notification(s)")
+            eventsToFetch.forEach { debouncedEvent ->
+                enqueueAttributeFetch(debouncedEvent, normalNotificationAttributes())
+            }
+        }
+    }
+
+    private fun enqueueAttributeFetch(event: AncsEvent, attributes: List<Int>) {
+        scope.launch {
+            attributeRequestQueue.send(AttributeRequest(event, attributes))
+        }
+    }
+
+    private fun normalNotificationAttributes(): List<Int> = listOf(
+        AncsConstants.ATTR_APP_IDENTIFIER,
+        AncsConstants.ATTR_TITLE,
+        AncsConstants.ATTR_MESSAGE,
+        AncsConstants.ATTR_DATE
+    )
+
+    private fun callNotificationAttributes(event: AncsEvent): List<Int> = buildList {
+        add(AncsConstants.ATTR_APP_IDENTIFIER)
+        add(AncsConstants.ATTR_TITLE)
+        add(AncsConstants.ATTR_SUBTITLE)
+        add(AncsConstants.ATTR_MESSAGE)
+        add(AncsConstants.ATTR_DATE)
+        if (event.hasPositiveAction) add(AncsConstants.ATTR_POSITIVE_ACTION_LABEL)
+        if (event.hasNegativeAction) add(AncsConstants.ATTR_NEGATIVE_ACTION_LABEL)
     }
 
     /**
@@ -404,8 +440,7 @@ class AncsService : Service() {
         // Write the Control Point request
         val cpData = ControlPointWriter.buildGetNotificationAttributes(
             uid = event.notificationUid,
-            hasPositiveAction = event.hasPositiveAction,
-            hasNegativeAction = event.hasNegativeAction
+            requestedAttributes = request.requestedAttributes
         )
 
         val success = connectionManager.writeControlPoint(cpData)
@@ -416,7 +451,7 @@ class AncsService : Service() {
 
         // The response will come asynchronously via dataSourceEvents -> handleDataSourceEvent
         // We add a small delay before processing the next request to allow the DS response to complete
-        kotlinx.coroutines.delay(500)
+        delay(500)
     }
 
     private suspend fun postNotification(notification: AncsNotification) {

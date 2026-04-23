@@ -19,7 +19,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
+            // signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true // R8
+            // isMinifyEnabled = false
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -39,6 +42,10 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -47,7 +54,7 @@ dependencies {
 
     // Compose for Wear OS
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.wear.compose:compose-material3:1.0.0-alpha29")
+    implementation("androidx.wear.compose:compose-material3:1.6.0")
     implementation("androidx.wear.compose:compose-foundation:1.4.1")
     implementation("androidx.wear.compose:compose-navigation:1.4.1")
     implementation("androidx.compose.material:material-icons-extended")
@@ -60,6 +67,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-service:2.8.7")
+
+    // Fragment
+    implementation("androidx.fragment:fragment:1.8.6")
+    implementation("androidx.fragment:fragment-ktx:1.8.6")
 
     // Room
     implementation("androidx.room:room-runtime:2.6.1")

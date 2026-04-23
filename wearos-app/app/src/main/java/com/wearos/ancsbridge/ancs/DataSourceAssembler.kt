@@ -137,16 +137,18 @@ class DataSourceAssembler {
                 // Start reading a new attribute
                 if (offset >= bytes.size) break
 
-                currentAttrId = bytes[offset].toInt() and 0xFF
+                val attrStartOffset = offset
+                val attrId = bytes[offset].toInt() and 0xFF
                 offset++
 
                 // Read 2-byte length
                 if (offset + 1 >= bytes.size) {
                     // Need more data for length
-                    compactBuffer(bytes, offset)
+                    compactBuffer(bytes, attrStartOffset)
                     return null
                 }
 
+                currentAttrId = attrId
                 currentAttrLength = readUInt16LE(bytes, offset)
                 offset += 2
                 currentAttrBytesRead = 0

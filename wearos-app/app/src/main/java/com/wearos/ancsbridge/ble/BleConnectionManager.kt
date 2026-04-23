@@ -33,8 +33,8 @@ class BleConnectionManager(private val context: Context) {
 
     companion object {
         private const val TAG = "BleConnectionManager"
-        private const val MAX_RECONNECT_DELAY_MS = 30_000L
-        private const val INITIAL_RECONNECT_DELAY_MS = 3_000L
+        private const val MAX_RECONNECT_DELAY_MS = 5 * 60_000L
+        private const val INITIAL_RECONNECT_DELAY_MS = 15_000L
         private const val TARGET_MTU = 512
         private const val MAX_SERVICE_DISCOVERY_RETRIES = 2
     }

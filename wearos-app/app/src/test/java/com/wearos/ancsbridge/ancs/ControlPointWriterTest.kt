@@ -83,6 +83,41 @@ class ControlPointWriterTest {
     }
 
     @Test
+    fun `buildGetNotificationAttributes with explicit power-saving attributes`() {
+        val data = ControlPointWriter.buildGetNotificationAttributes(
+            uid = 1,
+            requestedAttributes = listOf(
+                AncsConstants.ATTR_APP_IDENTIFIER,
+                AncsConstants.ATTR_TITLE,
+                AncsConstants.ATTR_MESSAGE,
+                AncsConstants.ATTR_DATE
+            )
+        )
+
+        val attrs = mutableListOf<Int>()
+        var i = 5 // skip command + uid
+        while (i < data.size) {
+            val attrId = data[i].toInt() and 0xFF
+            attrs.add(attrId)
+            i++
+            if (attrId in AncsConstants.VARIABLE_LENGTH_ATTRIBUTES) {
+                i += 2 // skip max length
+            }
+        }
+
+        assertEquals(
+            listOf(
+                AncsConstants.ATTR_APP_IDENTIFIER,
+                AncsConstants.ATTR_TITLE,
+                AncsConstants.ATTR_MESSAGE,
+                AncsConstants.ATTR_DATE
+            ),
+            attrs
+        )
+        assertFalse("Should not request subtitle", attrs.contains(AncsConstants.ATTR_SUBTITLE))
+    }
+
+    @Test
     fun `buildGetAppAttributes`() {
         val data = ControlPointWriter.buildGetAppAttributes("com.apple.MobileSMS")
 
